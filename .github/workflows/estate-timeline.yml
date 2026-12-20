@@ -1,0 +1,104 @@
+# Builds Maven estate projects with this extension, also loaded into the builds forked by
+# maven-invoker-plugin, and publishes where the build time went: the job summary holds the tables,
+# the artifact the HTML and JSON reports.
+name: Estate build timeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      invoker-version:
+        description: maven-invoker-plugin version (3.11.0 and later record the time per stage)
+        default: 3.11.0-SNAPSHOT
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/estate-timeline.yml
+      - .github/estate-timeline/**
+      - src/**
+      - pom.xml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  timeline:
+    name: ${{ matrix.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repository: mojohaus/build-helper-maven-plugin
+            arguments: -Prun-its verify
+          - repository: codehaus-plexus/modello
+            arguments: -T2 verify
+          - repository: apache/maven-compiler-plugin
+            arguments: -Prun-its verify
+    env:
+      INVOKER_VERSION: ${{ inputs.invoker-version || '3.11.0-SNAPSHOT' }}
+    steps:
+      - name: Check out the extension
+        uses: actions/checkout@v7
+        with:
+          path: extension
+
+      - name: Check out ${{ matrix.repository }}
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.repository }}
+          path: project
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: |
+            extension/pom.xml
+            project/**/pom.xml
+
+      - name: Install the extension
+        working-directory: extension
+        run: ./mvnw -B -ntp install -DskipTests
+
+      - name: Install maven-invoker-plugin ${{ env.INVOKER_VERSION }}
+        if: endsWith(env.INVOKER_VERSION, '-SNAPSHOT')
+        run: |
+          git clone --quiet --depth 1 https://github.com/apache/maven-invoker-plugin "$RUNNER_TEMP/invoker"
+          mvn -B -ntp -f "$RUNNER_TEMP/invoker/pom.xml" install \
+            -DskipTests -Dinvoker.skip -Drat.skip -Dcheckstyle.skip -Dspotless.check.skip -Denforcer.skip
+          grep -m1 -o '<version>[^<]*-SNAPSHOT</version>' "$RUNNER_TEMP/invoker/pom.xml"
+
+      - name: Build ${{ matrix.repository }}
+        run: |
+          mvn -v
+          # shellcheck disable=SC2086 # the arguments are a word list on purpose
+          extension/.github/estate-timeline/measure.sh project ${{ matrix.arguments }}
+
+      - name: Summarize the build time
+        if: always()
+        run: python3 -I extension/.github/estate-timeline/summary.py project "${{ matrix.repository }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Name the artifact
+        if: always()
+        id: artifact
+        run: echo "name=timeline-${MATRIX_REPOSITORY//\//-}" >> "$GITHUB_OUTPUT"
+        env:
+          MATRIX_REPOSITORY: ${{ matrix.repository }}
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          if-no-files-found: ignore
+          path: |
+            project/target/timeline/
+            project/**/target/invoker-reports/
+            project/**/target/it/*/target/timeline/build-data.json
