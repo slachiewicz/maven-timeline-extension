@@ -5,8 +5,8 @@ Usage: summary.py <project-dir> [title]
 
 Reads the timeline extension's build-data.json of the build and of every integration-test build
 forked by maven-invoker-plugin, the invoker's BUILD-*.xml job reports and the Surefire and
-Failsafe TEST-*.xml reports. Files of nested test projects (anything below a target/it directory)
-count only as forked builds, never as reports of the project itself.
+Failsafe TEST-*.xml reports. Files of nested test projects (anything below a second target
+directory, or below target/it) count only as forked builds, never as reports of the project itself.
 """
 
 import json
@@ -25,7 +25,7 @@ def own_files(project, pattern):
     """Files of the project itself, not of the test projects it builds below target/it."""
     for path in sorted(project.glob(pattern)):
         parts = path.relative_to(project).parts
-        if any(a == "target" and b == "it" for a, b in zip(parts, parts[1:])):
+        if parts.count("target") > 1 or any(a == "target" and b == "it" for a, b in zip(parts, parts[1:])):
             continue
         yield path
 
