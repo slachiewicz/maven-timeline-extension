@@ -108,7 +108,8 @@ jobs:
 
       - name: Summarize the build time
         if: always()
-        run: python3 -I extension/.github/estate-timeline/summary.py project "${{ matrix.repository }}" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash # with pipefail
+        run: python3 -I extension/.github/estate-timeline/summary.py project "${{ matrix.repository }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Name the artifact
         if: always()
@@ -126,4 +127,4 @@ jobs:
           path: |
             project/target/timeline/
             project/**/target/invoker-reports/
-            project/**/target/it/*/target/timeline/build-data.json
+            project/**/target/it/**/target/timeline/build-data.json

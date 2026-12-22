@@ -10,7 +10,8 @@
 #
 # The extension is passed on the command line, not registered in .mvn/extensions.xml: builds that
 # tests start below the project would find that file and fail to resolve the extension. pom.xml
-# files that set <mavenOpts> for the invoker are changed in place, so use a throwaway checkout.
+# files that set <mavenOpts> or a literal version for the invoker are changed in place, so use a
+# throwaway checkout.
 set -euo pipefail
 
 project=$(cd "$1" && pwd)
@@ -30,11 +31,12 @@ classpath="$jar:$(cat "$deps")"
 timeline_opts="-DtimelineJsonReport=true -DtimelineDocker=false"
 child_opts="-Dmaven.ext.class.path=$classpath $timeline_opts"
 
-# A <mavenOpts> written in a POM wins over -Dinvoker.mavenOpts, so those get the options appended
-python3 -I - "$project" <<'PY'
+# A <mavenOpts> written in a POM wins over -Dinvoker.mavenOpts, so those get the options appended.
+# A literal invoker <version> wins over the version properties, so it is replaced.
+python3 -I - "$project" "$invoker_version" <<'PY'
 import re, sys
 from pathlib import Path
-project = Path(sys.argv[1])
+project, invoker_version = Path(sys.argv[1]), sys.argv[2]
 for pom in project.rglob("pom.xml"):
     parts = pom.relative_to(project).parts
     if "src" in parts or "target" in parts:
@@ -45,9 +47,14 @@ for pom in project.rglob("pom.xml"):
         r"<mavenOpts>\1 ${timeline.mavenOpts}</mavenOpts>",
         text,
     )
+    changed = re.sub(
+        r"(<artifactId>maven-invoker-plugin</artifactId>\s*<version>)[^<$]+(</version>)",
+        lambda match: match[1] + invoker_version + match[2],
+        changed,
+    )
     if changed != text:
         pom.write_text(changed, encoding="utf-8")
-        print(f"timeline options added to mavenOpts in {pom.relative_to(project)}")
+        print(f"changed invoker settings in {pom.relative_to(project)}")
 PY
 
 rc=0
