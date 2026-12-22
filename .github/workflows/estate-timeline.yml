@@ -54,7 +54,9 @@ jobs:
           - repository: apache/maven-enforcer
             arguments: -Prun-its verify
           - repository: apache/maven-invoker-plugin
-            arguments: -Prun-its verify
+            # invocation-project asserts that a module has no target directory, which the
+            # inherited timeline options create
+            arguments: -Prun-its verify -Dinvoker.test=*,!invocation-project
           - repository: apache/maven-javadoc-plugin
             arguments: -Prun-its verify
           - repository: apache/maven-shade-plugin
@@ -100,6 +102,7 @@ jobs:
       - name: Build ${{ matrix.repository }}
         run: |
           mvn -v
+          set -f # no filename expansion in the arguments
           # shellcheck disable=SC2086 # the arguments are a word list on purpose
           extension/.github/estate-timeline/measure.sh project ${{ matrix.arguments }}
 

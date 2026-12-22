@@ -8,8 +8,9 @@
 # maven-invoker-plugin version (default 3.11.0-SNAPSHOT, which records the time per stage of every
 # integration test); MAVEN_REPO is the local repository (default ~/.m2/repository).
 #
-# The project is changed in place (.mvn/extensions.xml, and pom.xml files that set <mavenOpts>
-# for the invoker), so run it on a throwaway checkout.
+# The extension is passed on the command line, not registered in .mvn/extensions.xml: builds that
+# tests start below the project would find that file and fail to resolve the extension. pom.xml
+# files that set <mavenOpts> for the invoker are changed in place, so use a throwaway checkout.
 set -euo pipefail
 
 project=$(cd "$1" && pwd)
@@ -25,23 +26,6 @@ jar="$repo/com/github/seregamorph/maven-timeline-extension/$version/maven-timeli
 deps=$(mktemp)
 (cd "$root" && ./mvnw -B -q -ntp dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile="$deps")
 classpath="$jar:$(cat "$deps")"
-
-mkdir -p "$project/.mvn"
-extension="    <extension>
-        <groupId>com.github.seregamorph</groupId>
-        <artifactId>maven-timeline-extension</artifactId>
-        <version>$version</version>
-    </extension>"
-# add the extension, or point an existing entry for it at this version
-python3 -I - "$project/.mvn/extensions.xml" "$extension" <<'PY'
-import re, sys
-from pathlib import Path
-path, extension = Path(sys.argv[1]), sys.argv[2]
-text = path.read_text(encoding="utf-8") if path.is_file() else "<extensions>\n</extensions>\n"
-entry = re.compile(r"[ \t]*<extension>(?:(?!</extension>).)*maven-timeline-extension.*?</extension>", re.S)
-text = entry.sub(lambda _: extension, text, count=1) if entry.search(text) else text.replace("</extensions>", extension + "\n</extensions>", 1)
-path.write_text(text, encoding="utf-8")
-PY
 
 timeline_opts="-DtimelineJsonReport=true -DtimelineDocker=false"
 child_opts="-Dmaven.ext.class.path=$classpath $timeline_opts"
@@ -72,6 +56,7 @@ rc=0
     -Dversion.maven-invoker-plugin="$invoker_version" \
     -Denforcer.skip \
     -DreportTestTimestamp=true \
+    "-Dmaven.ext.class.path=$classpath" \
     $timeline_opts \
     "-Dinvoker.mavenOpts=$child_opts" \
     "-Dtimeline.mavenOpts=$child_opts" \
