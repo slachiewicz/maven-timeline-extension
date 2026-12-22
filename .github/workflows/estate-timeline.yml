@@ -127,4 +127,4 @@ jobs:
           path: |
             project/target/timeline/
             project/**/target/invoker-reports/
-            project/**/target/it/**/target/timeline/build-data.json
+            project/**/target/**/target/timeline/build-data.json
