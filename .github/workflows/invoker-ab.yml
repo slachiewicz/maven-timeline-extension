@@ -1,0 +1,63 @@
+# Times maven-invoker-plugin's ITs with lighter forked JVMs and parallel jobs. Every variant runs on
+# the same runner, because runners differ more from each other than the variants are expected to.
+name: invoker-ab
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [invoker-ab]
+
+permissions:
+  contents: read
+
+jobs:
+  time:
+    name: runner ${{ matrix.runner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ab
+      - uses: actions/checkout@v7
+        with:
+          repository: apache/maven-invoker-plugin
+          ref: 3867b0cd5524bffb7f445f44e28d5e47402fec4f
+          path: project
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: project/pom.xml
+      - name: Install Maven 3.10.2
+        run: |
+          curl -fsSL https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.2/apache-maven-3.10.2-bin.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-3.10.2/bin" >> "$GITHUB_PATH"
+      - name: Time the variants
+        run: python3 -I ab/.github/invoker-ab/run.py project ${{ matrix.runner }} times-${{ matrix.runner }}.csv
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: times-${{ matrix.runner }}
+          path: |
+            times-*.csv
+            *.log
+
+  summary:
+    needs: time
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: times-*
+          path: times
+      - name: Summarize
+        shell: bash
+        run: python3 -I .github/invoker-ab/summary.py times | tee -a "$GITHUB_STEP_SUMMARY"
